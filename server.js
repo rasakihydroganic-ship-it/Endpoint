@@ -5,11 +5,11 @@ const app = express()
 
 const BLOCKED_CLASSES = ['Script','LocalScript','ModuleScript','CoreScript']
 
-function fetchUrl(url, depth = 0) {
+function fetchUrl(url, depth = 0, extraHeaders = {}) {
     return new Promise((resolve, reject) => {
         if (depth > 5) return reject(new Error('too many redirects'))
         https.get(url, {
-            headers: {'User-Agent': 'RobloxStudio/WinInet', 'Accept': '*/*'}
+            headers: {'User-Agent': 'RobloxStudio/WinInet', 'Accept': '*/*', ...extraHeaders}
         }, (r) => {
             if (r.statusCode === 301 || r.statusCode === 302) {
                 return fetchUrl(r.headers.location, depth + 1).then(resolve).catch(reject)
@@ -199,16 +199,37 @@ function parseRbxmx(xml) {
 }
 
 async function fetchAsset(id) {
-    // Step 1: get CDN URL dari v2
-    const v2buf = await fetchUrl(`https://assetdelivery.roblox.com/v2/assetId/${id}`)
-    const v2json = JSON.parse(v2buf.toString('utf8'))
-    if (!v2json.locations || !v2json.locations[0]) {
-        throw new Error('no locations: ' + v2buf.toString('utf8').substring(0, 100))
-    }
-    const cdnUrl = v2json.locations[0].location
+    const apiKey = process.env.ROBLOX_API_KEY
+    if (!apiKey) throw new Error('ROBLOX_API_KEY not set')
 
-    // Step 2: fetch file dari CDN
-    let buf = await fetchUrl(cdnUrl)
+    // Step 1: get CDN URL via Open Cloud API
+    const v2buf = await fetchUrl(
+        `https://apis.roblox.com/asset-delivery-api/v1/assetId/${id}`,
+        0,
+        {'x-api-key': apiKey}
+    )
+    const v2str = v2buf.toString('utf8')
+
+    // Cek apakah response JSON dengan locations
+    let buf
+    try {
+        const v2json = JSON.parse(v2str)
+        if (v2json.locations && v2json.locations[0]) {
+            // Ada CDN URL, fetch dari sana
+            buf = await fetchUrl(v2json.locations[0].location)
+        } else if (v2json.errors) {
+            throw new Error(JSON.stringify(v2json.errors))
+        } else {
+            buf = v2buf
+        }
+    } catch(e) {
+        // Bukan JSON, langsung pakai sebagai file
+        if (v2str.startsWith('<roblox') || v2buf[0] === 0x3C) {
+            buf = v2buf
+        } else {
+            throw new Error('parse error: ' + e.message)
+        }
+    }
 
     // Decompress gzip
     if (buf[0] === 0x1f && buf[1] === 0x8b) {
