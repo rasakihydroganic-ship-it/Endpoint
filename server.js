@@ -72,18 +72,15 @@ function parseRbxmBinary(buf) {
             const classIdx = readLE32U(chunkData, p); p += 4
             const classNameLen = readLE32U(chunkData, p); p += 4
             const className = chunkData.slice(p, p+classNameLen).toString('utf8'); p += classNameLen
-            p += 1 // isService
+            p += 1
             const instCount = readLE32U(chunkData, p); p += 4
             const rawRefs = chunkData.slice(p, p+instCount*4)
             const decoded = decodeInterleaved(rawRefs, instCount)
             let acc = 0
             const refs = []
             for (let i = 0; i < instCount; i++) {
-                acc += decoded[i]
-                refs.push(acc)
-                if (!BLOCKED_CLASSES.includes(className)) {
-                    instances[acc] = {class: className, props: {}}
-                }
+                acc += decoded[i]; refs.push(acc)
+                if (!BLOCKED_CLASSES.includes(className)) instances[acc] = {class: className, props: {}}
             }
             classMap[classIdx] = {name: className, refs}
 
@@ -113,17 +110,11 @@ function parseRbxmBinary(buf) {
                 } else if (propType === 0x04) {
                     const raw = chunkData.slice(p, p+count*4); p += count*4
                     const vals = decodeInterleaved(raw, count)
-                    for (let i = 0; i < count; i++) {
-                        const inst = instances[cls.refs[i]]
-                        if (inst) inst.props[propName] = vals[i]
-                    }
+                    for (let i = 0; i < count; i++) { const inst = instances[cls.refs[i]]; if (inst) inst.props[propName] = vals[i] }
                 } else if (propType === 0x05) {
                     const raw = chunkData.slice(p, p+count*4); p += count*4
                     const vals = decodeInterleavedFloat(raw, count)
-                    for (let i = 0; i < count; i++) {
-                        const inst = instances[cls.refs[i]]
-                        if (inst) inst.props[propName] = vals[i]
-                    }
+                    for (let i = 0; i < count; i++) { const inst = instances[cls.refs[i]]; if (inst) inst.props[propName] = vals[i] }
                 } else if (propType === 0x09) {
                     const rawX = chunkData.slice(p, p+count*4); p += count*4
                     const rawY = chunkData.slice(p, p+count*4); p += count*4
@@ -131,10 +122,7 @@ function parseRbxmBinary(buf) {
                     const xs = decodeInterleavedFloat(rawX, count)
                     const ys = decodeInterleavedFloat(rawY, count)
                     const zs = decodeInterleavedFloat(rawZ, count)
-                    for (let i = 0; i < count; i++) {
-                        const inst = instances[cls.refs[i]]
-                        if (inst) inst.props[propName] = {x:xs[i],y:ys[i],z:zs[i]}
-                    }
+                    for (let i = 0; i < count; i++) { const inst = instances[cls.refs[i]]; if (inst) inst.props[propName] = {x:xs[i],y:ys[i],z:zs[i]} }
                 } else if (propType === 0x0E) {
                     const rawR = chunkData.slice(p, p+count*4); p += count*4
                     const rawG = chunkData.slice(p, p+count*4); p += count*4
@@ -142,25 +130,16 @@ function parseRbxmBinary(buf) {
                     const rs = decodeInterleavedFloat(rawR, count)
                     const gs = decodeInterleavedFloat(rawG, count)
                     const bs = decodeInterleavedFloat(rawB, count)
-                    for (let i = 0; i < count; i++) {
-                        const inst = instances[cls.refs[i]]
-                        if (inst) inst.props[propName] = {r:rs[i],g:gs[i],b:bs[i]}
-                    }
+                    for (let i = 0; i < count; i++) { const inst = instances[cls.refs[i]]; if (inst) inst.props[propName] = {r:rs[i],g:gs[i],b:bs[i]} }
                 } else if (propType === 0x0D) {
-                    for (let i = 0; i < count; i++) {
-                        const rotType = chunkData[p]; p++
-                        if (rotType === 0) p += 36
-                    }
+                    for (let i = 0; i < count; i++) { const rotType = chunkData[p]; p++; if (rotType === 0) p += 36 }
                     const rawX = chunkData.slice(p, p+count*4); p += count*4
                     const rawY = chunkData.slice(p, p+count*4); p += count*4
                     const rawZ = chunkData.slice(p, p+count*4); p += count*4
                     const xs = decodeInterleavedFloat(rawX, count)
                     const ys = decodeInterleavedFloat(rawY, count)
                     const zs = decodeInterleavedFloat(rawZ, count)
-                    for (let i = 0; i < count; i++) {
-                        const inst = instances[cls.refs[i]]
-                        if (inst) inst.props[propName] = {x:xs[i],y:ys[i],z:zs[i]}
-                    }
+                    for (let i = 0; i < count; i++) { const inst = instances[cls.refs[i]]; if (inst) inst.props[propName] = {x:xs[i],y:ys[i],z:zs[i]} }
                 } else if (propType === 0x13) {
                     for (let i = 0; i < count; i++) {
                         const len = readLE32U(chunkData, p); p += 4
@@ -169,7 +148,7 @@ function parseRbxmBinary(buf) {
                         if (inst) inst.props[propName] = val
                     }
                 }
-            } catch(e) { /* skip */ }
+            } catch(e) {}
 
         } else if (chunkName === 'PRNT') {
             let p = 1
@@ -185,7 +164,6 @@ function parseRbxmBinary(buf) {
             }
         }
     }
-
     return {ok: true, instances: Object.values(instances), parents}
 }
 
@@ -225,13 +203,13 @@ app.get('/asset', async (req, res) => {
     if (!id || id <= 0) return res.json({ok: false, err: 'bad id'})
     try {
         let buf = await fetchUrl(`https://assetdelivery.roblox.com/v1/asset/?id=${id}`)
-        const magic = buf.slice(0,16).toString('hex')
 
         // Decompress gzip
         if (buf[0] === 0x1f && buf[1] === 0x8b) {
             try { buf = zlib.gunzipSync(buf) } catch(e) {}
         }
 
+        const magic = buf.slice(0,16).toString('hex')
         const header = buf.slice(0,20).toString('utf8')
 
         if (header.startsWith('<roblox version')) {
@@ -245,7 +223,7 @@ app.get('/asset', async (req, res) => {
             return res.json({ok: false, err: parsed.err})
         }
 
-        res.json({ok: true, format: 'unknown', magic, size: buf.length})
+        res.json({ok: true, format: 'unknown', magic, header: header.substring(0,20), size: buf.length})
     } catch(e) {
         res.json({ok: false, err: e.message})
     }
