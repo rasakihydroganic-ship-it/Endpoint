@@ -212,7 +212,7 @@ app.get('/asset', async (req, res) => {
         const magic = buf.slice(0,16).toString('hex')
         const header = buf.slice(0,20).toString('utf8')
 
-        if (header.startsWith('<roblox version')) {
+        if (header.startsWith('<roblox')) {
             const parsed = parseRbxmx(buf.toString('utf8'))
             return res.json({ok: true, format: 'rbxmx', instances: parsed.instances})
         }
