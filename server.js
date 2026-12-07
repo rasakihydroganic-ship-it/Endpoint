@@ -12,7 +12,7 @@ function fetchUrl(url, depth = 0, extraHeaders = {}) {
             headers: {'User-Agent': 'RobloxStudio/WinInet', 'Accept': '*/*', ...extraHeaders}
         }, (r) => {
             if (r.statusCode === 301 || r.statusCode === 302) {
-                return fetchUrl(r.headers.location, depth + 1).then(resolve).catch(reject)
+                return fetchUrl(r.headers.location, depth + 1, extraHeaders).then(resolve).catch(reject)
             }
             let data = []
             r.on('data', chunk => data.push(chunk))
@@ -202,41 +202,35 @@ async function fetchAsset(id) {
     const apiKey = process.env.ROBLOX_API_KEY
     if (!apiKey) throw new Error('ROBLOX_API_KEY not set')
 
-    // Step 1: get CDN URL via Open Cloud API
-    const v2buf = await fetchUrl(
-        `https://apis.roblox.com/asset-delivery-api/v1/assetId/${id}`,
+    // Coba Open Cloud assets endpoint
+    const buf = await fetchUrl(
+        `https://apis.roblox.com/assets/v1/asset?assetId=${id}`,
         0,
         {'x-api-key': apiKey}
     )
-    const v2str = v2buf.toString('utf8')
 
-    // Cek apakah response JSON dengan locations
-    let buf
+    let result = buf
+
+    // Cek kalau response JSON dengan locations
     try {
-        const v2json = JSON.parse(v2str)
-        if (v2json.locations && v2json.locations[0]) {
-            // Ada CDN URL, fetch dari sana
-            buf = await fetchUrl(v2json.locations[0].location)
-        } else if (v2json.errors) {
-            throw new Error(JSON.stringify(v2json.errors))
-        } else {
-            buf = v2buf
+        const json = JSON.parse(buf.toString('utf8'))
+        if (json.locations && json.locations[0]) {
+            result = await fetchUrl(json.locations[0].location)
+        } else if (json.errors) {
+            throw new Error(JSON.stringify(json.errors))
         }
     } catch(e) {
-        // Bukan JSON, langsung pakai sebagai file
-        if (v2str.startsWith('<roblox') || v2buf[0] === 0x3C) {
-            buf = v2buf
-        } else {
-            throw new Error('parse error: ' + e.message)
-        }
+        if (e.message.includes('errors')) throw e
+        // Bukan JSON, langsung pakai
+        result = buf
     }
 
     // Decompress gzip
-    if (buf[0] === 0x1f && buf[1] === 0x8b) {
-        try { buf = zlib.gunzipSync(buf) } catch(e) {}
+    if (result[0] === 0x1f && result[1] === 0x8b) {
+        try { result = zlib.gunzipSync(result) } catch(e) {}
     }
 
-    return buf
+    return result
 }
 
 app.get('/asset', async (req, res) => {
