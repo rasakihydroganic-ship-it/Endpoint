@@ -198,18 +198,31 @@ function parseRbxmx(xml) {
     return {ok: true, instances}
 }
 
+async function fetchAsset(id) {
+    // Step 1: get CDN URL dari v2
+    const v2buf = await fetchUrl(`https://assetdelivery.roblox.com/v2/assetId/${id}`)
+    const v2json = JSON.parse(v2buf.toString('utf8'))
+    if (!v2json.locations || !v2json.locations[0]) {
+        throw new Error('no locations: ' + v2buf.toString('utf8').substring(0, 100))
+    }
+    const cdnUrl = v2json.locations[0].location
+
+    // Step 2: fetch file dari CDN
+    let buf = await fetchUrl(cdnUrl)
+
+    // Decompress gzip
+    if (buf[0] === 0x1f && buf[1] === 0x8b) {
+        try { buf = zlib.gunzipSync(buf) } catch(e) {}
+    }
+
+    return buf
+}
+
 app.get('/asset', async (req, res) => {
     const id = parseInt(req.query.id)
     if (!id || id <= 0) return res.json({ok: false, err: 'bad id'})
     try {
-        let buf = await fetchUrl(`https://assetdelivery.roblox.com/v1/asset/?id=${id}`)
-
-        // Decompress gzip
-        if (buf[0] === 0x1f && buf[1] === 0x8b) {
-            try { buf = zlib.gunzipSync(buf) } catch(e) {}
-        }
-
-        const magic = buf.slice(0,16).toString('hex')
+        const buf = await fetchAsset(id)
         const header = buf.slice(0,20).toString('utf8')
 
         if (header.startsWith('<roblox')) {
@@ -223,6 +236,7 @@ app.get('/asset', async (req, res) => {
             return res.json({ok: false, err: parsed.err})
         }
 
+        const magic = buf.slice(0,16).toString('hex')
         res.json({ok: true, format: 'unknown', magic, header: header.substring(0,20), size: buf.length})
     } catch(e) {
         res.json({ok: false, err: e.message})
