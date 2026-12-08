@@ -4,7 +4,7 @@ const zlib = require('zlib');
 const app = express();
 const PORT = process.env.PORT || 3000;
 
-function fetchJson(url, extraHeaders = {}) {
+function fetchJson(url) {
   return new Promise((resolve, reject) => {
     const options = {
       headers: {
@@ -20,7 +20,6 @@ function fetchJson(url, extraHeaders = {}) {
         'sec-fetch-dest': 'empty',
         'sec-fetch-mode': 'cors',
         'sec-fetch-site': 'same-site',
-        ...extraHeaders
       }
     };
     https.get(url, options, (res) => {
@@ -41,44 +40,54 @@ function fetchJson(url, extraHeaders = {}) {
 
 function formatResults(data) {
   if (!data || typeof data !== 'object') return null;
-  // toolbox-service format
   if (data.data && Array.isArray(data.data)) {
     return data.data.map(item => ({
-      id: item.asset?.id || item.id,
-      name: item.asset?.name || item.name || 'Unknown',
-      creatorName: item.asset?.creator?.name || ''
-    })).filter(r => r.id);
-  }
-  // catalog format
-  if (data.data && data.data.data) {
-    return data.data.data.map(item => ({
       id: item.id,
       name: item.name || 'Unknown',
       creatorName: item.creatorName || ''
-    }));
+    })).filter(r => r.id);
   }
   return null;
 }
 
-async function search(keyword, category) {
-  const catMap = { model: 'Model', decal: 'Decal', audio: 'Audio' };
-  const cat = catMap[category] || 'Model';
+async function search(keyword, subcategory) {
   const q = encodeURIComponent(keyword);
-  
-  // Try catalog API
-  const url = `https://catalog.roblox.com/v1/search/items?category=Models&keyword=${q}&limit=10&salesTypeFilter=1`;
+  const url = `https://catalog.roblox.com/v1/search/items?category=Models&subcategory=${subcategory}&keyword=${q}&limit=10&salesTypeFilter=1`;
   try {
     const r = await fetchJson(url);
     const results = formatResults(r.body);
     if (results && results.length > 0) return { ok: true, results };
-    return { ok: false, error: 'No results', status: r.status, raw: typeof r.body === 'object' ? r.body : r.body };
+    return { ok: false, error: 'No results', status: r.status, raw: r.body };
   } catch(e) {
     return { ok: false, error: e.message };
   }
 }
 
-app.get('/search/models', async (req, res) => res.json(await search(req.query.q || '', 'model')));
-app.get('/search/decals', async (req, res) => res.json(await search(req.query.q || '', 'decal')));
-app.get('/search/audio', async (req, res) => res.json(await search(req.query.q || '', 'audio')));
+async function searchAudio(keyword) {
+  const q = encodeURIComponent(keyword);
+  const url = `https://catalog.roblox.com/v1/search/items?category=Audio&keyword=${q}&limit=10&salesTypeFilter=1`;
+  try {
+    const r = await fetchJson(url);
+    const results = formatResults(r.body);
+    if (results && results.length > 0) return { ok: true, results };
+    return { ok: false, error: 'No results', status: r.status, raw: r.body };
+  } catch(e) {
+    return { ok: false, error: e.message };
+  }
+}
+
+app.get('/search/models', async (req, res) => {
+  res.json(await search(req.query.q || '', 'Models'));
+});
+
+app.get('/search/decals', async (req, res) => {
+  res.json(await search(req.query.q || '', 'Decals'));
+});
+
+app.get('/search/audio', async (req, res) => {
+  res.json(await searchAudio(req.query.q || ''));
+});
+
 app.get('/ping', (req, res) => res.json({ ok: true }));
+
 app.listen(PORT, () => console.log('Running on port', PORT));
