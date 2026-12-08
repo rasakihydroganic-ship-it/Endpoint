@@ -1,264 +1,119 @@
-const express = require('express')
-const https = require('https')
-const zlib = require('zlib')
-const app = express()
+const express = require('express');
+const https = require('https');
+const http = require('http');
+const app = express();
+const PORT = process.env.PORT || 3000;
 
-const BLOCKED_CLASSES = ['Script','LocalScript','ModuleScript','CoreScript']
-
-function fetchUrl(url, depth = 0, extraHeaders = {}) {
-    return new Promise((resolve, reject) => {
-        if (depth > 5) return reject(new Error('too many redirects'))
-        https.get(url, {
-            headers: {'User-Agent': 'RobloxStudio/WinInet', 'Accept': '*/*', ...extraHeaders}
-        }, (r) => {
-            if (r.statusCode === 301 || r.statusCode === 302) {
-                return fetchUrl(r.headers.location, depth + 1, extraHeaders).then(resolve).catch(reject)
-            }
-            let data = []
-            r.on('data', chunk => data.push(chunk))
-            r.on('end', () => resolve(Buffer.concat(data)))
-        }).on('error', reject)
-    })
+function fetchUrl(url, options = {}) {
+  return new Promise((resolve, reject) => {
+    const parsed = new URL(url);
+    const mod = parsed.protocol === 'https:' ? https : http;
+    const req = mod.request({
+      hostname: parsed.hostname,
+      path: parsed.pathname + parsed.search,
+      method: options.method || 'GET',
+      headers: {
+        'User-Agent': 'Mozilla/5.0',
+        'Accept': '*/*',
+        ...(options.headers || {})
+      }
+    }, (res) => {
+      if ([301,302,303,307,308].includes(res.statusCode) && res.headers.location) {
+        return fetchUrl(res.headers.location, options).then(resolve).catch(reject);
+      }
+      const chunks = [];
+      res.on('data', c => chunks.push(c));
+      res.on('end', () => resolve({ status: res.statusCode, body: Buffer.concat(chunks), headers: res.headers }));
+    });
+    req.on('error', reject);
+    req.end();
+  });
 }
 
-function readLE32U(buf, offset) {
-    return (buf[offset] | (buf[offset+1]<<8) | (buf[offset+2]<<16) | (buf[offset+3]<<24)) >>> 0
-}
-
-function decodeInterleaved(buf, count) {
-    const result = new Int32Array(count)
-    for (let i = 0; i < count; i++) {
-        let val = 0
-        for (let b = 0; b < 4; b++) val |= buf[b*count+i] << (24-b*8)
-        result[i] = (val >>> 1) ^ -(val & 1)
-    }
-    return result
-}
-
-function decodeInterleavedFloat(buf, count) {
-    const result = new Float32Array(count)
-    for (let i = 0; i < count; i++) {
-        let bytes = 0
-        for (let b = 0; b < 4; b++) bytes = (bytes << 8) | buf[b*count+i]
-        bytes = ((bytes >>> 1) | (bytes << 31)) >>> 0
-        const tmp = Buffer.alloc(4)
-        tmp.writeUInt32BE(bytes, 0)
-        result[i] = tmp.readFloatBE(0)
-    }
-    return result
-}
-
-function parseRbxmBinary(buf) {
-    if (buf.slice(0,8).toString('ascii') !== '<roblox!') return {ok:false,err:'bukan rbxm binary'}
-    let offset = 16
-    const classMap = {}, instances = {}, parents = {}
-
-    while (offset < buf.length - 4) {
-        const chunkName = buf.slice(offset, offset+4).toString('ascii'); offset += 4
-        const compSize = readLE32U(buf, offset); offset += 4
-        const rawSize  = readLE32U(buf, offset); offset += 4
-        offset += 4
-
-        let chunkData
-        if (compSize === 0) {
-            chunkData = buf.slice(offset, offset + rawSize); offset += rawSize
-        } else {
-            try { chunkData = zlib.inflateSync(buf.slice(offset, offset + compSize)) } catch(e) { offset += compSize; continue }
-            offset += compSize
+// Search models
+app.get('/search/models', async (req, res) => {
+  const query = req.query.q || '';
+  const page = parseInt(req.query.page) || 1;
+  try {
+    const url = `https://catalog.roblox.com/v1/search/items?category=Models&keyword=${encodeURIComponent(query)}&limit=30&cursor=&salesTypeFilter=1&pageNumber=${page}`;
+    const r = await fetchUrl(url);
+    const data = JSON.parse(r.body.toString());
+    
+    if (!data.data) return res.json({ ok: false, error: 'No data' });
+    
+    // Get details for each item
+    const ids = data.data.map(i => i.id).join(',');
+    const detailUrl = `https://catalog.roblox.com/v1/catalog/items/details`;
+    
+    const detailRes = await new Promise((resolve, reject) => {
+      const body = JSON.stringify({ items: data.data.map(i => ({ itemType: 'Asset', id: i.id })) });
+      const parsed = new URL(detailUrl);
+      const reqD = https.request({
+        hostname: parsed.hostname,
+        path: parsed.pathname,
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Content-Length': Buffer.byteLength(body),
+          'User-Agent': 'Mozilla/5.0'
         }
+      }, (r) => {
+        const chunks = [];
+        r.on('data', c => chunks.push(c));
+        r.on('end', () => resolve(JSON.parse(Buffer.concat(chunks).toString())));
+      });
+      reqD.on('error', reject);
+      reqD.write(body);
+      reqD.end();
+    });
+    
+    const results = (detailRes.data || []).map(item => ({
+      id: item.id,
+      name: item.name,
+      creator: item.creatorName || ''
+    }));
+    
+    res.json({ ok: true, results });
+  } catch(e) {
+    res.json({ ok: false, error: e.message });
+  }
+});
 
-        if (chunkName === 'INST') {
-            let p = 0
-            const classIdx = readLE32U(chunkData, p); p += 4
-            const classNameLen = readLE32U(chunkData, p); p += 4
-            const className = chunkData.slice(p, p+classNameLen).toString('utf8'); p += classNameLen
-            p += 1
-            const instCount = readLE32U(chunkData, p); p += 4
-            const rawRefs = chunkData.slice(p, p+instCount*4)
-            const decoded = decodeInterleaved(rawRefs, instCount)
-            let acc = 0
-            const refs = []
-            for (let i = 0; i < instCount; i++) {
-                acc += decoded[i]; refs.push(acc)
-                if (!BLOCKED_CLASSES.includes(className)) instances[acc] = {class: className, props: {}}
-            }
-            classMap[classIdx] = {name: className, refs}
+// Search decals
+app.get('/search/decals', async (req, res) => {
+  const query = req.query.q || '';
+  const page = parseInt(req.query.page) || 1;
+  try {
+    const url = `https://catalog.roblox.com/v1/search/items?category=Decals&keyword=${encodeURIComponent(query)}&limit=30&salesTypeFilter=1&pageNumber=${page}`;
+    const r = await fetchUrl(url);
+    const data = JSON.parse(r.body.toString());
+    if (!data.data) return res.json({ ok: false, error: 'No data' });
+    
+    const detailRes = await new Promise((resolve, reject) => {
+      const body = JSON.stringify({ items: data.data.map(i => ({ itemType: 'Asset', id: i.id })) });
+      const parsed = new URL('https://catalog.roblox.com/v1/catalog/items/details');
+      const reqD = https.request({
+        hostname: parsed.hostname,
+        path: parsed.pathname,
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body), 'User-Agent': 'Mozilla/5.0' }
+      }, (r) => {
+        const chunks = [];
+        r.on('data', c => chunks.push(c));
+        r.on('end', () => resolve(JSON.parse(Buffer.concat(chunks).toString())));
+      });
+      reqD.on('error', reject);
+      reqD.write(body);
+      reqD.end();
+    });
+    
+    const results = (detailRes.data || []).map(item => ({ id: item.id, name: item.name, creator: item.creatorName || '' }));
+    res.json({ ok: true, results });
+  } catch(e) {
+    res.json({ ok: false, error: e.message });
+  }
+});
 
-        } else if (chunkName === 'PROP') {
-            let p = 0
-            const classIdx = readLE32U(chunkData, p); p += 4
-            const propNameLen = readLE32U(chunkData, p); p += 4
-            const propName = chunkData.slice(p, p+propNameLen).toString('utf8'); p += propNameLen
-            const propType = chunkData[p]; p += 1
-            const cls = classMap[classIdx]
-            if (!cls) continue
-            const count = cls.refs.length
-            try {
-                if (propType === 0x02) {
-                    for (let i = 0; i < count; i++) {
-                        const len = readLE32U(chunkData, p); p += 4
-                        const val = chunkData.slice(p, p+len).toString('utf8'); p += len
-                        const inst = instances[cls.refs[i]]
-                        if (inst) inst.props[propName] = val
-                    }
-                } else if (propType === 0x03) {
-                    for (let i = 0; i < count; i++) {
-                        const inst = instances[cls.refs[i]]
-                        if (inst) inst.props[propName] = chunkData[p] !== 0
-                        p++
-                    }
-                } else if (propType === 0x04) {
-                    const raw = chunkData.slice(p, p+count*4); p += count*4
-                    const vals = decodeInterleaved(raw, count)
-                    for (let i = 0; i < count; i++) { const inst = instances[cls.refs[i]]; if (inst) inst.props[propName] = vals[i] }
-                } else if (propType === 0x05) {
-                    const raw = chunkData.slice(p, p+count*4); p += count*4
-                    const vals = decodeInterleavedFloat(raw, count)
-                    for (let i = 0; i < count; i++) { const inst = instances[cls.refs[i]]; if (inst) inst.props[propName] = vals[i] }
-                } else if (propType === 0x09) {
-                    const rawX = chunkData.slice(p, p+count*4); p += count*4
-                    const rawY = chunkData.slice(p, p+count*4); p += count*4
-                    const rawZ = chunkData.slice(p, p+count*4); p += count*4
-                    const xs = decodeInterleavedFloat(rawX, count)
-                    const ys = decodeInterleavedFloat(rawY, count)
-                    const zs = decodeInterleavedFloat(rawZ, count)
-                    for (let i = 0; i < count; i++) { const inst = instances[cls.refs[i]]; if (inst) inst.props[propName] = {x:xs[i],y:ys[i],z:zs[i]} }
-                } else if (propType === 0x0E) {
-                    const rawR = chunkData.slice(p, p+count*4); p += count*4
-                    const rawG = chunkData.slice(p, p+count*4); p += count*4
-                    const rawB = chunkData.slice(p, p+count*4); p += count*4
-                    const rs = decodeInterleavedFloat(rawR, count)
-                    const gs = decodeInterleavedFloat(rawG, count)
-                    const bs = decodeInterleavedFloat(rawB, count)
-                    for (let i = 0; i < count; i++) { const inst = instances[cls.refs[i]]; if (inst) inst.props[propName] = {r:rs[i],g:gs[i],b:bs[i]} }
-                } else if (propType === 0x0D) {
-                    for (let i = 0; i < count; i++) { const rotType = chunkData[p]; p++; if (rotType === 0) p += 36 }
-                    const rawX = chunkData.slice(p, p+count*4); p += count*4
-                    const rawY = chunkData.slice(p, p+count*4); p += count*4
-                    const rawZ = chunkData.slice(p, p+count*4); p += count*4
-                    const xs = decodeInterleavedFloat(rawX, count)
-                    const ys = decodeInterleavedFloat(rawY, count)
-                    const zs = decodeInterleavedFloat(rawZ, count)
-                    for (let i = 0; i < count; i++) { const inst = instances[cls.refs[i]]; if (inst) inst.props[propName] = {x:xs[i],y:ys[i],z:zs[i]} }
-                } else if (propType === 0x13) {
-                    for (let i = 0; i < count; i++) {
-                        const len = readLE32U(chunkData, p); p += 4
-                        const val = chunkData.slice(p, p+len).toString('utf8'); p += len
-                        const inst = instances[cls.refs[i]]
-                        if (inst) inst.props[propName] = val
-                    }
-                }
-            } catch(e) {}
-
-        } else if (chunkName === 'PRNT') {
-            let p = 1
-            const count = readLE32U(chunkData, p); p += 4
-            const rawChildren = chunkData.slice(p, p+count*4); p += count*4
-            const rawParents  = chunkData.slice(p, p+count*4)
-            const children = decodeInterleaved(rawChildren, count)
-            const parentRefs = decodeInterleaved(rawParents, count)
-            let ca = 0, pa = 0
-            for (let i = 0; i < count; i++) {
-                ca += children[i]; pa += parentRefs[i]
-                parents[ca] = pa
-            }
-        }
-    }
-    return {ok: true, instances: Object.values(instances), parents}
-}
-
-function parseRbxmx(xml) {
-    const instances = []
-    const itemRegex = /<Item class="([^"]+)"[^>]*referent="([^"]*)"[^>]*>([\s\S]*?)<\/Item>/g
-    let match
-    while ((match = itemRegex.exec(xml)) !== null) {
-        const className = match[1], referent = match[2], body = match[3]
-        if (BLOCKED_CLASSES.includes(className)) continue
-        const props = {}; let m
-        const nameMatch = /<string name="Name">(?:<!\[CDATA\[)?([\s\S]*?)(?:\]\]>)?<\/string>/.exec(body)
-        if (nameMatch) props.Name = nameMatch[1]
-        const v3r = /<Vector3 name="([^"]+)"><X>([\d\-.e]+)<\/X><Y>([\d\-.e]+)<\/Y><Z>([\d\-.e]+)<\/Z><\/Vector3>/g
-        while ((m = v3r.exec(body)) !== null) props[m[1]] = {x:+m[2],y:+m[3],z:+m[4]}
-        const c3r = /<Color3uint8 name="([^"]+)">(\d+)<\/Color3uint8>/g
-        while ((m = c3r.exec(body)) !== null) { const v=parseInt(m[2]); props[m[1]]={r:((v>>16)&0xFF)/255,g:((v>>8)&0xFF)/255,b:(v&0xFF)/255} }
-        const fr = /<float name="([^"]+)">([\d\-.e]+)<\/float>/g
-        while ((m = fr.exec(body)) !== null) props[m[1]] = +m[2]
-        const br = /<bool name="([^"]+)">(true|false)<\/bool>/g
-        while ((m = br.exec(body)) !== null) props[m[1]] = m[2]==='true'
-        const sr = /<string name="([^"]+)"><!\[CDATA\[([\s\S]*?)\]\]><\/string>/g
-        while ((m = sr.exec(body)) !== null) props[m[1]] = m[2]
-        const tr = /<token name="([^"]+)">(\d+)<\/token>/g
-        while ((m = tr.exec(body)) !== null) props[m[1]] = +m[2]
-        const cfr = /<CoordinateFrame name="([^"]+)"><X>([\d\-.e]+)<\/X><Y>([\d\-.e]+)<\/Y><Z>([\d\-.e]+)<\/Z>/g
-        while ((m = cfr.exec(body)) !== null) if (!props[m[1]]) props[m[1]]={x:+m[2],y:+m[3],z:+m[4]}
-        const conr = /<Content name="([^"]+)"><!\[CDATA\[([\s\S]*?)\]\]><\/Content>/g
-        while ((m = conr.exec(body)) !== null) props[m[1]] = m[2]
-        instances.push({class: className, referent, props})
-    }
-    return {ok: true, instances}
-}
-
-async function fetchAsset(id) {
-    const apiKey = process.env.ROBLOX_API_KEY
-    if (!apiKey) throw new Error('ROBLOX_API_KEY not set')
-
-    // Coba Open Cloud assets endpoint
-    const buf = await fetchUrl(
-        `https://apis.roblox.com/assets/v1/asset?assetId=${id}`,
-        0,
-        {'x-api-key': apiKey}
-    )
-
-    let result = buf
-
-    // Cek kalau response JSON dengan locations
-    try {
-        const json = JSON.parse(buf.toString('utf8'))
-        if (json.locations && json.locations[0]) {
-            result = await fetchUrl(json.locations[0].location)
-        } else if (json.errors) {
-            throw new Error(JSON.stringify(json.errors))
-        }
-    } catch(e) {
-        if (e.message.includes('errors')) throw e
-        // Bukan JSON, langsung pakai
-        result = buf
-    }
-
-    // Decompress gzip
-    if (result[0] === 0x1f && result[1] === 0x8b) {
-        try { result = zlib.gunzipSync(result) } catch(e) {}
-    }
-
-    return result
-}
-
-app.get('/asset', async (req, res) => {
-    const id = parseInt(req.query.id)
-    if (!id || id <= 0) return res.json({ok: false, err: 'bad id'})
-    try {
-        const buf = await fetchAsset(id)
-        const header = buf.slice(0,20).toString('utf8')
-
-        if (header.startsWith('<roblox')) {
-            const parsed = parseRbxmx(buf.toString('utf8'))
-            return res.json({ok: true, format: 'rbxmx', instances: parsed.instances})
-        }
-
-        if (buf.slice(0,8).toString('ascii') === '<roblox!') {
-            const parsed = parseRbxmBinary(buf)
-            if (parsed.ok) return res.json({ok: true, format: 'rbxm', instances: parsed.instances, parents: parsed.parents})
-            return res.json({ok: false, err: parsed.err})
-        }
-
-        const magic = buf.slice(0,16).toString('hex')
-        res.json({ok: true, format: 'unknown', magic, header: header.substring(0,20), size: buf.length})
-    } catch(e) {
-        res.json({ok: false, err: e.message})
-    }
-})
-
-app.get('/ping', (req, res) => res.json({ok: true}))
-
-const PORT = process.env.PORT || 3000
-app.listen(PORT, () => console.log('ready on', PORT))
+// Search audio
+app.get('/search/audio', async (req, res) => {
+  const query = req.que
