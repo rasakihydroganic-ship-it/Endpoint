@@ -1,64 +1,84 @@
 const express = require('express');
+const https = require('https');
+const zlib = require('zlib');
 const app = express();
 const PORT = process.env.PORT || 3000;
 
-let browser = null;
-
-async function getBrowser() {
-  if (!browser) {
-    const puppeteer = require('puppeteer');
-    browser = await puppeteer.launch({
-      headless: 'new',
-      args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage']
-    });
-  }
-  return browser;
+function fetchJson(url, extraHeaders = {}) {
+  return new Promise((resolve, reject) => {
+    const options = {
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+        'Accept': 'application/json, text/plain, */*',
+        'Accept-Language': 'en-US,en;q=0.9',
+        'Accept-Encoding': 'gzip, deflate, br',
+        'Origin': 'https://www.roblox.com',
+        'Referer': 'https://www.roblox.com/',
+        'sec-ch-ua': '"Not_A Brand";v="8", "Chromium";v="120"',
+        'sec-ch-ua-mobile': '?0',
+        'sec-ch-ua-platform': '"Windows"',
+        'sec-fetch-dest': 'empty',
+        'sec-fetch-mode': 'cors',
+        'sec-fetch-site': 'same-site',
+        ...extraHeaders
+      }
+    };
+    https.get(url, options, (res) => {
+      let stream = res;
+      const enc = res.headers['content-encoding'];
+      if (enc === 'gzip') stream = res.pipe(zlib.createGunzip());
+      else if (enc === 'br') stream = res.pipe(zlib.createBrotliDecompress());
+      else if (enc === 'deflate') stream = res.pipe(zlib.createInflate());
+      let data = '';
+      stream.on('data', c => data += c);
+      stream.on('end', () => {
+        try { resolve({ status: res.statusCode, body: JSON.parse(data) }); }
+        catch(e) { resolve({ status: res.statusCode, body: data.substring(0, 300) }); }
+      });
+    }).on('error', reject);
+  });
 }
 
-async function searchRoblox(keyword, category) {
-  const b = await getBrowser();
-  const page = await b.newPage();
+function formatResults(data) {
+  if (!data || typeof data !== 'object') return null;
+  // toolbox-service format
+  if (data.data && Array.isArray(data.data)) {
+    return data.data.map(item => ({
+      id: item.asset?.id || item.id,
+      name: item.asset?.name || item.name || 'Unknown',
+      creatorName: item.asset?.creator?.name || ''
+    })).filter(r => r.id);
+  }
+  // catalog format
+  if (data.data && data.data.data) {
+    return data.data.data.map(item => ({
+      id: item.id,
+      name: item.name || 'Unknown',
+      creatorName: item.creatorName || ''
+    }));
+  }
+  return null;
+}
+
+async function search(keyword, category) {
+  const catMap = { model: 'Model', decal: 'Decal', audio: 'Audio' };
+  const cat = catMap[category] || 'Model';
+  const q = encodeURIComponent(keyword);
+  
+  // Try catalog API
+  const url = `https://catalog.roblox.com/v1/search/items?category=Models&keyword=${q}&limit=20&salesTypeFilter=1`;
   try {
-    await page.setUserAgent('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36');
-    
-    // Roblox toolbox API - accessed via real browser, not datacenter IP check
-    const catMap = { model: 'Model', decal: 'Decal', audio: 'Audio' };
-    const cat = catMap[category] || 'Model';
-    const url = `https://apis.roblox.com/toolbox-service/v1/items/list?category=${cat}&keyword=${encodeURIComponent(keyword)}&limit=20`;
-    
-    await page.goto(url, { waitUntil: 'networkidle0', timeout: 15000 });
-    const content = await page.evaluate(() => document.body.innerText);
-    const data = JSON.parse(content);
-    
-    if (data.data) {
-      const results = data.data.map(item => ({
-        id: item.asset?.id || item.id,
-        name: item.asset?.name || item.name || 'Unknown',
-        thumbnail: item.asset?.thumbnail?.url || null,
-        creatorName: item.asset?.creator?.name || ''
-      })).filter(r => r.id);
-      return { ok: true, results };
-    }
-    return { ok: false, error: 'No data', raw: data };
+    const r = await fetchJson(url);
+    const results = formatResults(r.body);
+    if (results && results.length > 0) return { ok: true, results };
+    return { ok: false, error: 'No results', status: r.status, raw: typeof r.body === 'object' ? r.body : r.body };
   } catch(e) {
     return { ok: false, error: e.message };
-  } finally {
-    await page.close();
   }
 }
 
-app.get('/search/models', async (req, res) => {
-  res.json(await searchRoblox(req.query.q || '', 'model'));
-});
-
-app.get('/search/decals', async (req, res) => {
-  res.json(await searchRoblox(req.query.q || '', 'decal'));
-});
-
-app.get('/search/audio', async (req, res) => {
-  res.json(await searchRoblox(req.query.q || '', 'audio'));
-});
-
+app.get('/search/models', async (req, res) => res.json(await search(req.query.q || '', 'model')));
+app.get('/search/decals', async (req, res) => res.json(await search(req.query.q || '', 'decal')));
+app.get('/search/audio', async (req, res) => res.json(await search(req.query.q || '', 'audio')));
 app.get('/ping', (req, res) => res.json({ ok: true }));
-
 app.listen(PORT, () => console.log('Running on port', PORT));
