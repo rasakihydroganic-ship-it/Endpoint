@@ -1,5 +1,6 @@
 const express = require('express');
 const https = require('https');
+const zlib = require('zlib');
 const app = express();
 const PORT = process.env.PORT || 3000;
 
@@ -12,9 +13,13 @@ function fetchJson(url) {
         'Accept-Encoding': 'gzip, deflate'
       }
     }, (res) => {
+      let stream = res;
+      if (res.headers['content-encoding'] === 'gzip') {
+        stream = res.pipe(zlib.createGunzip());
+      }
       let data = '';
-      res.on('data', c => data += c);
-      res.on('end', () => {
+      stream.on('data', c => data += c);
+      stream.on('end', () => {
         try { resolve(JSON.parse(data)); }
         catch(e) { reject(new Error('Parse error: ' + data.substring(0,100))); }
       });
@@ -26,7 +31,6 @@ app.get('/search/models', async (req, res) => {
   try {
     const q = encodeURIComponent(req.query.q || '');
     const page = req.query.page || 1;
-    // Pake Toolbox API lama yang lebih permissive
     const url = `https://www.roblox.com/toolbox/json?Category=6&Keyword=${q}&PageSize=30&PageNumber=${page}`;
     const data = await fetchJson(url);
     res.json({ ok: true, debug: data });
