@@ -35,42 +35,113 @@ function fetchJson(url) {
   });
 }
 
-async function search(keyword, subcategory) {
+async function searchModels(keyword) {
   const q = encodeURIComponent(keyword);
-  const url = `https://catalog.roblox.com/v2/search/items/details?category=Models&subcategory=${subcategory}&keyword=${q}&limit=10&salesTypeFilter=1`;
+
+  // Primary: RoTunnel proxy -> toolbox-service (real 3D models)
   try {
-    const r = await fetchJson(url);
-    if (!r.body || !r.body.data) return { ok: false, error: 'No data', status: r.status, raw: r.body };
-    const results = r.body.data.map(item => ({
-      id: item.id,
-      name: item.name || 'Unknown',
-      creatorName: item.creatorName || ''
-    })).filter(r => r.id);
-    return { ok: true, results };
-  } catch(e) {
-    return { ok: false, error: e.message };
-  }
+    const r = await fetchJson(`https://apis.rotunnel.com/toolbox-service/v1/items/list?category=Model&keyword=${q}&limit=10`);
+    if (r.status === 200 && r.body && r.body.data && r.body.data.length > 0) {
+      const results = r.body.data.map(item => ({
+        id: item.asset?.id || item.id,
+        name: item.asset?.name || item.name || 'Unknown',
+        creatorName: item.asset?.creator?.name || item.creatorName || ''
+      })).filter(r => r.id);
+      if (results.length > 0) return { ok: true, results, source: 'rotunnel' };
+    }
+  } catch(e) {}
+
+  // Fallback 1: develop.roblox.com toolbox
+  try {
+    const r = await fetchJson(`https://develop.roblox.com/v1/toolbox/items?category=FreeModels&keyword=${q}&limit=10`);
+    if (r.status === 200 && r.body && r.body.data && r.body.data.length > 0) {
+      const results = r.body.data.map(item => ({
+        id: item.assetId || item.id,
+        name: item.name || 'Unknown',
+        creatorName: item.creatorName || ''
+      })).filter(r => r.id);
+      if (results.length > 0) return { ok: true, results, source: 'develop' };
+    }
+  } catch(e) {}
+
+  // Fallback 2: catalog v2 (avatar items, not ideal tapi ada nama)
+  try {
+    const r = await fetchJson(`https://catalog.roblox.com/v2/search/items/details?category=Models&keyword=${q}&limit=10&salesTypeFilter=1`);
+    if (r.status === 200 && r.body && r.body.data && r.body.data.length > 0) {
+      const results = r.body.data.map(item => ({
+        id: item.id,
+        name: item.name || 'Unknown',
+        creatorName: item.creatorName || ''
+      })).filter(r => r.id);
+      if (results.length > 0) return { ok: true, results, source: 'catalog' };
+    }
+  } catch(e) {}
+
+  return { ok: false, error: 'All sources failed' };
+}
+
+async function searchDecals(keyword) {
+  const q = encodeURIComponent(keyword);
+
+  try {
+    const r = await fetchJson(`https://apis.rotunnel.com/toolbox-service/v1/items/list?category=Decal&keyword=${q}&limit=10`);
+    if (r.status === 200 && r.body && r.body.data && r.body.data.length > 0) {
+      const results = r.body.data.map(item => ({
+        id: item.asset?.id || item.id,
+        name: item.asset?.name || item.name || 'Unknown',
+        creatorName: item.asset?.creator?.name || ''
+      })).filter(r => r.id);
+      if (results.length > 0) return { ok: true, results, source: 'rotunnel' };
+    }
+  } catch(e) {}
+
+  try {
+    const r = await fetchJson(`https://develop.roblox.com/v1/toolbox/items?category=FreeDecals&keyword=${q}&limit=10`);
+    if (r.status === 200 && r.body && r.body.data && r.body.data.length > 0) {
+      const results = r.body.data.map(item => ({
+        id: item.assetId || item.id,
+        name: item.name || 'Unknown',
+        creatorName: item.creatorName || ''
+      })).filter(r => r.id);
+      if (results.length > 0) return { ok: true, results, source: 'develop' };
+    }
+  } catch(e) {}
+
+  return { ok: false, error: 'All sources failed' };
 }
 
 async function searchAudio(keyword) {
   const q = encodeURIComponent(keyword);
-  const url = `https://catalog.roblox.com/v2/search/items/details?category=Audio&keyword=${q}&limit=10&salesTypeFilter=1`;
+
   try {
-    const r = await fetchJson(url);
-    if (!r.body || !r.body.data) return { ok: false, error: 'No data', status: r.status, raw: r.body };
-    const results = r.body.data.map(item => ({
-      id: item.id,
-      name: item.name || 'Unknown',
-      creatorName: item.creatorName || ''
-    })).filter(r => r.id);
-    return { ok: true, results };
-  } catch(e) {
-    return { ok: false, error: e.message };
-  }
+    const r = await fetchJson(`https://apis.rotunnel.com/toolbox-service/v1/items/list?category=Audio&keyword=${q}&limit=10`);
+    if (r.status === 200 && r.body && r.body.data && r.body.data.length > 0) {
+      const results = r.body.data.map(item => ({
+        id: item.asset?.id || item.id,
+        name: item.asset?.name || item.name || 'Unknown',
+        creatorName: item.asset?.creator?.name || ''
+      })).filter(r => r.id);
+      if (results.length > 0) return { ok: true, results, source: 'rotunnel' };
+    }
+  } catch(e) {}
+
+  try {
+    const r = await fetchJson(`https://develop.roblox.com/v1/toolbox/items?category=FreeAudio&keyword=${q}&limit=10`);
+    if (r.status === 200 && r.body && r.body.data && r.body.data.length > 0) {
+      const results = r.body.data.map(item => ({
+        id: item.assetId || item.id,
+        name: item.name || 'Unknown',
+        creatorName: item.creatorName || ''
+      })).filter(r => r.id);
+      if (results.length > 0) return { ok: true, results, source: 'develop' };
+    }
+  } catch(e) {}
+
+  return { ok: false, error: 'All sources failed' };
 }
 
-app.get('/search/models', async (req, res) => res.json(await search(req.query.q || '', 'Models')));
-app.get('/search/decals', async (req, res) => res.json(await search(req.query.q || '', 'Decals')));
+app.get('/search/models', async (req, res) => res.json(await searchModels(req.query.q || '')));
+app.get('/search/decals', async (req, res) => res.json(await searchDecals(req.query.q || '')));
 app.get('/search/audio', async (req, res) => res.json(await searchAudio(req.query.q || '')));
 app.get('/ping', (req, res) => res.json({ ok: true }));
 
