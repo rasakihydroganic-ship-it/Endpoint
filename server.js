@@ -31,8 +31,9 @@ function fetchJson(url) {
 app.get('/search/models', async (req, res) => {
   try {
     const q = encodeURIComponent(req.query.q || '');
-    const page = req.query.page || 1;
-    const url = `https://apis.roblox.com/toolbox-service/v1/items/list?category=Model&keyword=${q}&limit=30&pageNumber=${page}`;
+    const page = parseInt(req.query.page) || 1;
+    const cursor = req.query.cursor || '';
+    const url = `https://create.roblox.com/data-stores/search/items?keyword=${q}&category=Models&limit=30${cursor ? '&cursor=' + cursor : ''}`;
     const data = await fetchJson(url);
     res.json({ ok: true, debug: data });
   } catch(e) {
