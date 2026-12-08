@@ -1,119 +1,91 @@
 const express = require('express');
 const https = require('https');
-const http = require('http');
 const app = express();
 const PORT = process.env.PORT || 3000;
 
-function fetchUrl(url, options = {}) {
+function fetchJson(url) {
+  return new Promise((resolve, reject) => {
+    https.get(url, { headers: { 'User-Agent': 'Mozilla/5.0' } }, (res) => {
+      let data = '';
+      res.on('data', c => data += c);
+      res.on('end', () => {
+        try { resolve(JSON.parse(data)); }
+        catch(e) { reject(e); }
+      });
+    }).on('error', reject);
+  });
+}
+
+function postJson(url, body) {
   return new Promise((resolve, reject) => {
     const parsed = new URL(url);
-    const mod = parsed.protocol === 'https:' ? https : http;
-    const req = mod.request({
+    const bodyStr = JSON.stringify(body);
+    const req = https.request({
       hostname: parsed.hostname,
-      path: parsed.pathname + parsed.search,
-      method: options.method || 'GET',
+      path: parsed.pathname,
+      method: 'POST',
       headers: {
-        'User-Agent': 'Mozilla/5.0',
-        'Accept': '*/*',
-        ...(options.headers || {})
+        'Content-Type': 'application/json',
+        'Content-Length': Buffer.byteLength(bodyStr),
+        'User-Agent': 'Mozilla/5.0'
       }
     }, (res) => {
-      if ([301,302,303,307,308].includes(res.statusCode) && res.headers.location) {
-        return fetchUrl(res.headers.location, options).then(resolve).catch(reject);
-      }
-      const chunks = [];
-      res.on('data', c => chunks.push(c));
-      res.on('end', () => resolve({ status: res.statusCode, body: Buffer.concat(chunks), headers: res.headers }));
+      let data = '';
+      res.on('data', c => data += c);
+      res.on('end', () => {
+        try { resolve(JSON.parse(data)); }
+        catch(e) { reject(e); }
+      });
     });
     req.on('error', reject);
+    req.write(bodyStr);
     req.end();
   });
 }
 
-// Search models
+async function searchItems(category, query, page) {
+  page = page || 1;
+  const searchUrl = `https://catalog.roblox.com/v1/search/items?category=${category}&keyword=${encodeURIComponent(query)}&limit=30&salesTypeFilter=1&pageNumber=${page}`;
+  const searchData = await fetchJson(searchUrl);
+  if (!searchData.data || searchData.data.length === 0) return [];
+  
+  const items = searchData.data.map(i => ({ itemType: 'Asset', id: i.id }));
+  const details = await postJson('https://catalog.roblox.com/v1/catalog/items/details', { items });
+  
+  return (details.data || []).map(item => ({
+    id: item.id,
+    name: item.name,
+    creator: item.creatorName || ''
+  }));
+}
+
 app.get('/search/models', async (req, res) => {
-  const query = req.query.q || '';
-  const page = parseInt(req.query.page) || 1;
   try {
-    const url = `https://catalog.roblox.com/v1/search/items?category=Models&keyword=${encodeURIComponent(query)}&limit=30&cursor=&salesTypeFilter=1&pageNumber=${page}`;
-    const r = await fetchUrl(url);
-    const data = JSON.parse(r.body.toString());
-    
-    if (!data.data) return res.json({ ok: false, error: 'No data' });
-    
-    // Get details for each item
-    const ids = data.data.map(i => i.id).join(',');
-    const detailUrl = `https://catalog.roblox.com/v1/catalog/items/details`;
-    
-    const detailRes = await new Promise((resolve, reject) => {
-      const body = JSON.stringify({ items: data.data.map(i => ({ itemType: 'Asset', id: i.id })) });
-      const parsed = new URL(detailUrl);
-      const reqD = https.request({
-        hostname: parsed.hostname,
-        path: parsed.pathname,
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Content-Length': Buffer.byteLength(body),
-          'User-Agent': 'Mozilla/5.0'
-        }
-      }, (r) => {
-        const chunks = [];
-        r.on('data', c => chunks.push(c));
-        r.on('end', () => resolve(JSON.parse(Buffer.concat(chunks).toString())));
-      });
-      reqD.on('error', reject);
-      reqD.write(body);
-      reqD.end();
-    });
-    
-    const results = (detailRes.data || []).map(item => ({
-      id: item.id,
-      name: item.name,
-      creator: item.creatorName || ''
-    }));
-    
+    const results = await searchItems('Models', req.query.q || '', req.query.page);
     res.json({ ok: true, results });
   } catch(e) {
     res.json({ ok: false, error: e.message });
   }
 });
 
-// Search decals
 app.get('/search/decals', async (req, res) => {
-  const query = req.query.q || '';
-  const page = parseInt(req.query.page) || 1;
   try {
-    const url = `https://catalog.roblox.com/v1/search/items?category=Decals&keyword=${encodeURIComponent(query)}&limit=30&salesTypeFilter=1&pageNumber=${page}`;
-    const r = await fetchUrl(url);
-    const data = JSON.parse(r.body.toString());
-    if (!data.data) return res.json({ ok: false, error: 'No data' });
-    
-    const detailRes = await new Promise((resolve, reject) => {
-      const body = JSON.stringify({ items: data.data.map(i => ({ itemType: 'Asset', id: i.id })) });
-      const parsed = new URL('https://catalog.roblox.com/v1/catalog/items/details');
-      const reqD = https.request({
-        hostname: parsed.hostname,
-        path: parsed.pathname,
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body), 'User-Agent': 'Mozilla/5.0' }
-      }, (r) => {
-        const chunks = [];
-        r.on('data', c => chunks.push(c));
-        r.on('end', () => resolve(JSON.parse(Buffer.concat(chunks).toString())));
-      });
-      reqD.on('error', reject);
-      reqD.write(body);
-      reqD.end();
-    });
-    
-    const results = (detailRes.data || []).map(item => ({ id: item.id, name: item.name, creator: item.creatorName || '' }));
+    const results = await searchItems('Decals', req.query.q || '', req.query.page);
     res.json({ ok: true, results });
   } catch(e) {
     res.json({ ok: false, error: e.message });
   }
 });
 
-// Search audio
 app.get('/search/audio', async (req, res) => {
-  const query = req.que
+  try {
+    const results = await searchItems('Audio', req.query.q || '', req.query.page);
+    res.json({ ok: true, results });
+  } catch(e) {
+    res.json({ ok: false, error: e.message });
+  }
+});
+
+app.get('/ping', (req, res) => res.json({ ok: true }));
+
+app.listen(PORT, () => console.log('Running on port', PORT));
