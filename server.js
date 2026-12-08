@@ -88,6 +88,13 @@ app.get('/search/audio', async (req, res) => {
   res.json(await searchAudio(req.query.q || ''));
 });
 
+app.get('/debug', async (req, res) => {
+  const q = encodeURIComponent(req.query.q || 'house');
+  const url = `https://catalog.roblox.com/v1/search/items?category=Models&keyword=${q}&limit=10&salesTypeFilter=1`;
+  const r = await fetchJson(url);
+  res.json(r.body);
+});
+
 app.get('/ping', (req, res) => res.json({ ok: true }));
 
 app.listen(PORT, () => console.log('Running on port', PORT));
