@@ -35,49 +35,19 @@ function fetchJson(url) {
   });
 }
 
-function postJson(hostname, path, body) {
-  return new Promise((resolve, reject) => {
-    const bodyStr = JSON.stringify(body);
-    const options = {
-      hostname,
-      path,
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Content-Length': Buffer.byteLength(bodyStr),
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
-        'Accept': 'application/json',
-        'Origin': 'https://www.roblox.com',
-        'Referer': 'https://www.roblox.com/',
-      }
-    };
-    const req = https.request(options, (res) => {
-      let data = '';
-      res.on('data', c => data += c);
-      res.on('end', () => {
-        try { resolve(JSON.parse(data)); }
-        catch(e) { resolve(null); }
-      });
-    });
-    req.on('error', reject);
-    req.write(bodyStr);
-    req.end();
-  });
-}
-
 async function getNames(ids) {
+  const map = {};
   try {
-    const data = await postJson('catalog.roblox.com', '/v1/catalog/items/details',
-      { items: ids.map(id => ({ itemType: 'Asset', id })) }
-    );
-    const map = {};
-    if (data && data.data) {
-      data.data.forEach(d => { map[d.id] = { name: d.name || 'Unknown', creatorName: d.creatorName || '' }; });
+    const idList = ids.join(',');
+    const url = `https://economy.roblox.com/v2/assets?assetIds=${idList}`;
+    const r = await fetchJson(url);
+    if (r.body && r.body.data) {
+      r.body.data.forEach(d => {
+        map[d.assetId] = { name: d.name || 'Unknown', creatorName: d.creator?.name || '' };
+      });
     }
-    return map;
-  } catch(e) {
-    return {};
-  }
+  } catch(e) {}
+  return map;
 }
 
 async function search(keyword, subcategory) {
