@@ -5,68 +5,31 @@ const PORT = process.env.PORT || 3000;
 
 function fetchJson(url) {
   return new Promise((resolve, reject) => {
-    https.get(url, { headers: { 'User-Agent': 'Mozilla/5.0' } }, (res) => {
-      let data = '';
-      res.on('data', c => data += c);
-      res.on('end', () => {
-        try { resolve(JSON.parse(data)); }
-        catch(e) { reject(e); }
-      });
-    }).on('error', reject);
-  });
-}
-
-function postJson(url, body) {
-  return new Promise((resolve, reject) => {
-    const parsed = new URL(url);
-    const bodyStr = JSON.stringify(body);
-    const req = https.request({
-      hostname: parsed.hostname,
-      path: parsed.pathname,
-      method: 'POST',
+    https.get(url, {
       headers: {
-        'Content-Type': 'application/json',
-        'Content-Length': Buffer.byteLength(bodyStr),
-        'User-Agent': 'Mozilla/5.0'
+        'User-Agent': 'RobloxStudio/WinInet',
+        'Accept': 'application/json',
+        'Accept-Encoding': 'gzip, deflate'
       }
     }, (res) => {
       let data = '';
       res.on('data', c => data += c);
       res.on('end', () => {
         try { resolve(JSON.parse(data)); }
-        catch(e) { reject(e); }
+        catch(e) { reject(new Error('Parse error: ' + data.substring(0,100))); }
       });
-    });
-    req.on('error', reject);
-    req.write(bodyStr);
-    req.end();
+    }).on('error', reject);
   });
 }
 
-// DEBUG endpoint
 app.get('/search/models', async (req, res) => {
   try {
-    const searchUrl = `https://catalog.roblox.com/v1/search/items?category=Models&keyword=${encodeURIComponent(req.query.q || '')}&limit=30&salesTypeFilter=1&pageNumber=${req.query.page || 1}`;
-    const searchData = await fetchJson(searchUrl);
-    res.json({ ok: true, debug: searchData });
-  } catch(e) {
-    res.json({ ok: false, error: e.message });
-  }
-});
-
-app.get('/search/decals', async (req, res) => {
-  try {
-    const results = await searchItems('Decals', req.query.q || '', req.query.page);
-    res.json({ ok: true, results });
-  } catch(e) {
-    res.json({ ok: false, error: e.message });
-  }
-});
-
-app.get('/search/audio', async (req, res) => {
-  try {
-    const results = await searchItems('Audio', req.query.q || '', req.query.page);
-    res.json({ ok: true, results });
+    const q = encodeURIComponent(req.query.q || '');
+    const page = req.query.page || 1;
+    // Pake Toolbox API lama yang lebih permissive
+    const url = `https://www.roblox.com/toolbox/json?Category=6&Keyword=${q}&PageSize=30&PageNumber=${page}`;
+    const data = await fetchJson(url);
+    res.json({ ok: true, debug: data });
   } catch(e) {
     res.json({ ok: false, error: e.message });
   }
