@@ -66,7 +66,7 @@ async function search(keyword, category) {
   const q = encodeURIComponent(keyword);
   
   // Try catalog API
-  const url = `https://catalog.roblox.com/v1/search/items?category=Models&keyword=${q}&limit=20&salesTypeFilter=1`;
+  const url = `https://catalog.roblox.com/v1/search/items?category=Models&keyword=${q}&limit=10&salesTypeFilter=1`;
   try {
     const r = await fetchJson(url);
     const results = formatResults(r.body);
