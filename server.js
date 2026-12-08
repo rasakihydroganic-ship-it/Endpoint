@@ -35,34 +35,17 @@ function fetchJson(url) {
   });
 }
 
-async function getNames(ids) {
-  const map = {};
-  try {
-    const idList = ids.join(',');
-    const url = `https://economy.roblox.com/v2/assets?assetIds=${idList}`;
-    const r = await fetchJson(url);
-    if (r.body && r.body.data) {
-      r.body.data.forEach(d => {
-        map[d.assetId] = { name: d.name || 'Unknown', creatorName: d.creator?.name || '' };
-      });
-    }
-  } catch(e) {}
-  return map;
-}
-
 async function search(keyword, subcategory) {
   const q = encodeURIComponent(keyword);
-  const url = `https://catalog.roblox.com/v1/search/items?category=Models&subcategory=${subcategory}&keyword=${q}&limit=10&salesTypeFilter=1`;
+  const url = `https://catalog.roblox.com/v2/search/items/details?category=Models&subcategory=${subcategory}&keyword=${q}&limit=10&salesTypeFilter=1`;
   try {
     const r = await fetchJson(url);
-    if (!r.body || !r.body.data) return { ok: false, error: 'No data', status: r.status };
-    const ids = r.body.data.map(item => item.id);
-    const nameMap = await getNames(ids);
-    const results = ids.map(id => ({
-      id,
-      name: nameMap[id]?.name || 'Asset ' + id,
-      creatorName: nameMap[id]?.creatorName || ''
-    }));
+    if (!r.body || !r.body.data) return { ok: false, error: 'No data', status: r.status, raw: r.body };
+    const results = r.body.data.map(item => ({
+      id: item.id,
+      name: item.name || 'Unknown',
+      creatorName: item.creatorName || ''
+    })).filter(r => r.id);
     return { ok: true, results };
   } catch(e) {
     return { ok: false, error: e.message };
@@ -71,17 +54,15 @@ async function search(keyword, subcategory) {
 
 async function searchAudio(keyword) {
   const q = encodeURIComponent(keyword);
-  const url = `https://catalog.roblox.com/v1/search/items?category=Audio&keyword=${q}&limit=10&salesTypeFilter=1`;
+  const url = `https://catalog.roblox.com/v2/search/items/details?category=Audio&keyword=${q}&limit=10&salesTypeFilter=1`;
   try {
     const r = await fetchJson(url);
-    if (!r.body || !r.body.data) return { ok: false, error: 'No data', status: r.status };
-    const ids = r.body.data.map(item => item.id);
-    const nameMap = await getNames(ids);
-    const results = ids.map(id => ({
-      id,
-      name: nameMap[id]?.name || 'Audio ' + id,
-      creatorName: nameMap[id]?.creatorName || ''
-    }));
+    if (!r.body || !r.body.data) return { ok: false, error: 'No data', status: r.status, raw: r.body };
+    const results = r.body.data.map(item => ({
+      id: item.id,
+      name: item.name || 'Unknown',
+      creatorName: item.creatorName || ''
+    })).filter(r => r.id);
     return { ok: true, results };
   } catch(e) {
     return { ok: false, error: e.message };
