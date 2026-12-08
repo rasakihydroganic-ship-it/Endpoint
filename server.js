@@ -8,9 +8,10 @@ function fetchJson(url) {
   return new Promise((resolve, reject) => {
     https.get(url, {
       headers: {
-        'User-Agent': 'RobloxStudio/WinInet',
-        'Accept': 'application/json',
-        'Accept-Encoding': 'gzip, deflate'
+        'User-Agent': 'RobloxStudio/WinInet/2.620.0.6482130 (GlobalDist; RobloxDirectDownload)',
+        'Accept': 'application/json, text/plain, */*',
+        'Accept-Language': 'en-us',
+        'Roblox-Session-Id': '00000000-0000-0000-0000-000000000000',
       }
     }, (res) => {
       let stream = res;
@@ -21,7 +22,7 @@ function fetchJson(url) {
       stream.on('data', c => data += c);
       stream.on('end', () => {
         try { resolve(JSON.parse(data)); }
-        catch(e) { reject(new Error('Parse error: ' + data.substring(0,100))); }
+        catch(e) { reject(new Error('Parse error: ' + data.substring(0, 200))); }
       });
     }).on('error', reject);
   });
@@ -32,6 +33,29 @@ app.get('/search/models', async (req, res) => {
     const q = encodeURIComponent(req.query.q || '');
     const page = req.query.page || 1;
     const url = `https://apis.roblox.com/toolbox-service/v1/items/list?category=Model&keyword=${q}&limit=30&pageNumber=${page}`;
+    const data = await fetchJson(url);
+    res.json({ ok: true, debug: data });
+  } catch(e) {
+    res.json({ ok: false, error: e.message });
+  }
+});
+
+app.get('/search/decals', async (req, res) => {
+  try {
+    const q = encodeURIComponent(req.query.q || '');
+    const page = req.query.page || 1;
+    const url = `https://apis.roblox.com/toolbox-service/v1/items/list?category=Decal&keyword=${q}&limit=30&pageNumber=${page}`;
+    const data = await fetchJson(url);
+    res.json({ ok: true, debug: data });
+  } catch(e) {
+    res.json({ ok: false, error: e.message });
+  }
+});
+
+app.get('/search/audio', async (req, res) => {
+  try {
+    const q = encodeURIComponent(req.query.q || '');
+    const url = `https://apis.roblox.com/toolbox-service/v1/items/list?category=Audio&keyword=${q}&limit=30`;
     const data = await fetchJson(url);
     res.json({ ok: true, debug: data });
   } catch(e) {
