@@ -1,67 +1,62 @@
 const express = require('express');
-const https = require('https');
-const zlib = require('zlib');
 const app = express();
 const PORT = process.env.PORT || 3000;
 
-function fetchJson(url) {
-  return new Promise((resolve, reject) => {
-    https.get(url, {
-      headers: {
-        'User-Agent': 'RobloxStudio/WinInet/2.620.0.6482130 (GlobalDist; RobloxDirectDownload)',
-        'Accept': 'application/json, text/plain, */*',
-        'Accept-Language': 'en-us',
-        'Roblox-Session-Id': '00000000-0000-0000-0000-000000000000',
-      }
-    }, (res) => {
-      let stream = res;
-      if (res.headers['content-encoding'] === 'gzip') {
-        stream = res.pipe(zlib.createGunzip());
-      }
-      let data = '';
-      stream.on('data', c => data += c);
-      stream.on('end', () => {
-        try { resolve(JSON.parse(data)); }
-        catch(e) { reject(new Error('Parse error: ' + data.substring(0, 200))); }
-      });
-    }).on('error', reject);
-  });
+let browser = null;
+
+async function getBrowser() {
+  if (!browser) {
+    const puppeteer = require('puppeteer');
+    browser = await puppeteer.launch({
+      headless: 'new',
+      args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage']
+    });
+  }
+  return browser;
+}
+
+async function searchRoblox(keyword, category) {
+  const b = await getBrowser();
+  const page = await b.newPage();
+  try {
+    await page.setUserAgent('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36');
+    
+    // Roblox toolbox API - accessed via real browser, not datacenter IP check
+    const catMap = { model: 'Model', decal: 'Decal', audio: 'Audio' };
+    const cat = catMap[category] || 'Model';
+    const url = `https://apis.roblox.com/toolbox-service/v1/items/list?category=${cat}&keyword=${encodeURIComponent(keyword)}&limit=20`;
+    
+    await page.goto(url, { waitUntil: 'networkidle0', timeout: 15000 });
+    const content = await page.evaluate(() => document.body.innerText);
+    const data = JSON.parse(content);
+    
+    if (data.data) {
+      const results = data.data.map(item => ({
+        id: item.asset?.id || item.id,
+        name: item.asset?.name || item.name || 'Unknown',
+        thumbnail: item.asset?.thumbnail?.url || null,
+        creatorName: item.asset?.creator?.name || ''
+      })).filter(r => r.id);
+      return { ok: true, results };
+    }
+    return { ok: false, error: 'No data', raw: data };
+  } catch(e) {
+    return { ok: false, error: e.message };
+  } finally {
+    await page.close();
+  }
 }
 
 app.get('/search/models', async (req, res) => {
-  try {
-    const q = encodeURIComponent(req.query.q || '');
-    const page = parseInt(req.query.page) || 1;
-    const cursor = req.query.cursor || '';
-    const url = `https://create.roblox.com/data-stores/search/items?keyword=${q}&category=Models&limit=30${cursor ? '&cursor=' + cursor : ''}`;
-    const data = await fetchJson(url);
-    res.json({ ok: true, debug: data });
-  } catch(e) {
-    res.json({ ok: false, error: e.message });
-  }
+  res.json(await searchRoblox(req.query.q || '', 'model'));
 });
 
 app.get('/search/decals', async (req, res) => {
-  try {
-    const q = encodeURIComponent(req.query.q || '');
-    const page = req.query.page || 1;
-    const url = `https://apis.roblox.com/toolbox-service/v1/items/list?category=Decal&keyword=${q}&limit=30&pageNumber=${page}`;
-    const data = await fetchJson(url);
-    res.json({ ok: true, debug: data });
-  } catch(e) {
-    res.json({ ok: false, error: e.message });
-  }
+  res.json(await searchRoblox(req.query.q || '', 'decal'));
 });
 
 app.get('/search/audio', async (req, res) => {
-  try {
-    const q = encodeURIComponent(req.query.q || '');
-    const url = `https://apis.roblox.com/toolbox-service/v1/items/list?category=Audio&keyword=${q}&limit=30`;
-    const data = await fetchJson(url);
-    res.json({ ok: true, debug: data });
-  } catch(e) {
-    res.json({ ok: false, error: e.message });
-  }
+  res.json(await searchRoblox(req.query.q || '', 'audio'));
 });
 
 app.get('/ping', (req, res) => res.json({ ok: true }));
