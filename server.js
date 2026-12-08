@@ -43,26 +43,12 @@ function postJson(url, body) {
   });
 }
 
-async function searchItems(category, query, page) {
-  page = page || 1;
-  const searchUrl = `https://catalog.roblox.com/v1/search/items?category=${category}&keyword=${encodeURIComponent(query)}&limit=30&salesTypeFilter=1&pageNumber=${page}`;
-  const searchData = await fetchJson(searchUrl);
-  if (!searchData.data || searchData.data.length === 0) return [];
-  
-  const items = searchData.data.map(i => ({ itemType: 'Asset', id: i.id }));
-  const details = await postJson('https://catalog.roblox.com/v1/catalog/items/details', { items });
-  
-  return (details.data || []).map(item => ({
-    id: item.id,
-    name: item.name,
-    creator: item.creatorName || ''
-  }));
-}
-
+// DEBUG endpoint
 app.get('/search/models', async (req, res) => {
   try {
-    const results = await searchItems('Models', req.query.q || '', req.query.page);
-    res.json({ ok: true, results });
+    const searchUrl = `https://catalog.roblox.com/v1/search/items?category=Models&keyword=${encodeURIComponent(req.query.q || '')}&limit=30&salesTypeFilter=1&pageNumber=${req.query.page || 1}`;
+    const searchData = await fetchJson(searchUrl);
+    res.json({ ok: true, debug: searchData });
   } catch(e) {
     res.json({ ok: false, error: e.message });
   }
