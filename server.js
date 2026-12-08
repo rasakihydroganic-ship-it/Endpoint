@@ -31,7 +31,7 @@ app.get('/search/models', async (req, res) => {
   try {
     const q = encodeURIComponent(req.query.q || '');
     const page = req.query.page || 1;
-    const url = `https://www.roblox.com/toolbox/json?Category=6&Keyword=${q}&PageSize=30&PageNumber=${page}`;
+    const url = `https://apis.roblox.com/toolbox-service/v1/items/list?category=Model&keyword=${q}&limit=30&pageNumber=${page}`;
     const data = await fetchJson(url);
     res.json({ ok: true, debug: data });
   } catch(e) {
