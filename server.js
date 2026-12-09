@@ -97,7 +97,7 @@ async function searchByAssetType(keyword, assetTypeId) {
 async function searchModels(keyword) {
   const q = encodeURIComponent(keyword);
 
-  const r1 = await searchByAssetType(keyword, 10); // 10 = Model
+  const r1 = await searchByAssetType(keyword, 10);
   if (r1) return r1;
 
   try {
@@ -115,7 +115,7 @@ async function searchModels(keyword) {
 async function searchDecals(keyword) {
   const q = encodeURIComponent(keyword);
 
-  const r1 = await searchByAssetType(keyword, 13); // 13 = Decal
+  const r1 = await searchByAssetType(keyword, 13);
   if (r1) return r1;
 
   try {
@@ -133,7 +133,7 @@ async function searchDecals(keyword) {
 async function searchAudio(keyword) {
   const q = encodeURIComponent(keyword);
 
-  const r1 = await searchByAssetType(keyword, 3); // 3 = Audio
+  const r1 = await searchByAssetType(keyword, 3);
   if (r1) return r1;
 
   try {
@@ -153,7 +153,7 @@ app.get('/search/decals', async (req, res) => res.json(await searchDecals(req.qu
 app.get('/search/audio', async (req, res) => res.json(await searchAudio(req.query.q || '')));
 app.get('/ping', (req, res) => res.json({ ok: true }));
 
-// ===== ADMIN: enable third party assets (one-time setup) =====
+// ===== ADMIN: enable third party assets (one-time setup, via RoTunnel) =====
 
 function httpRequest(method, hostname, path, headers, body) {
   return new Promise((resolve, reject) => {
@@ -230,17 +230,17 @@ app.post('/admin/enable-third-party', async (req, res) => {
     }
 
     const csrfProbe = await httpRequest(
-      'POST', 'develop.roblox.com', `/v2/universes/${universeId}/configuration`,
+      'POST', 'develop.rotunnel.com', `/v2/universes/${universeId}/configuration`,
       { 'Cookie': `.ROBLOSECURITY=${cookie}` },
       {}
     );
     const csrfToken = csrfProbe.headers['x-csrf-token'];
     if (!csrfToken) {
-      return res.json({ ok: false, error: 'Gagal ambil CSRF token (cookie invalid?)', status: csrfProbe.status, raw: csrfProbe.body });
+      return res.json({ ok: false, error: 'Gagal ambil CSRF token', status: csrfProbe.status, raw: csrfProbe.body });
     }
 
     const patchRes = await httpRequest(
-      'PATCH', 'develop.roblox.com', `/v2/universes/${universeId}/configuration`,
+      'PATCH', 'develop.rotunnel.com', `/v2/universes/${universeId}/configuration`,
       { 'Cookie': `.ROBLOSECURITY=${cookie}`, 'X-CSRF-TOKEN': csrfToken },
       { isThirdPartyAssetAllowed: true }
     );
