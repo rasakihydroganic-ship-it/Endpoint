@@ -63,7 +63,7 @@ async function getDetailsRotunnel(ids) {
         const asset = d.asset || d;
         const creator = d.creator || asset.creator || {};
         const id = asset.id || d.id;
-        if (id) map[id] = { name: asset.name || d.name || 'Unknown', creatorName: creator.name || '' };
+        if (id) map[id] = { name: asset.name || d.name || 'Unknown', creatorName: creator.name || '', typeId: asset.typeId };
       });
     }
     return map;
@@ -75,21 +75,39 @@ async function getDetailsRotunnel(ids) {
 async function searchModels(keyword) {
   const q = encodeURIComponent(keyword);
 
+  // Try 1: develop API via RoTunnel - filtered specifically for FreeModels (real 3D models)
   try {
-    const r = await fetchJson(`https://apis.rotunnel.com/toolbox-service/v1/marketplace/13?limit=10&keyword=${q}&includeOnlyVerifiedCreators=true`);
+    const r = await fetchJson(`https://develop.rotunnel.com/v1/toolbox/items?category=FreeModels&keyword=${q}&limit=10`);
+    const list = extractList(r.body);
+    if (r.status === 200 && list && list.length > 0) {
+      const results = list.map(item => ({
+        id: item.assetId || item.id || item.asset?.id,
+        name: item.name || item.asset?.name || 'Unknown',
+        creatorName: item.creatorName || item.creator?.name || ''
+      })).filter(x => x.id);
+      if (results.length > 0) return { ok: true, results, source: 'rotunnel-develop-models' };
+    }
+  } catch(e) {}
+
+  // Try 2: marketplace/13 (Community Creations, mixed types) filtered to typeId 10 = Model
+  try {
+    const r = await fetchJson(`https://apis.rotunnel.com/toolbox-service/v1/marketplace/13?limit=20&keyword=${q}&includeOnlyVerifiedCreators=true`);
     const list = extractList(r.body);
     if (r.status === 200 && list && list.length > 0) {
       const ids = list.map(item => item.id).filter(Boolean);
       const details = await getDetailsRotunnel(ids);
-      const results = ids.map(id => ({
-        id,
-        name: details[id]?.name || ('Asset ' + id),
-        creatorName: details[id]?.creatorName || ''
-      }));
-      if (results.length > 0) return { ok: true, results, source: 'rotunnel-marketplace' };
+      const results = ids
+        .filter(id => details[id] && details[id].typeId === 10)
+        .map(id => ({
+          id,
+          name: details[id].name,
+          creatorName: details[id].creatorName
+        }));
+      if (results.length > 0) return { ok: true, results, source: 'rotunnel-marketplace-filtered' };
     }
   } catch(e) {}
 
+  // Fallback: catalog (avatar items, last resort)
   try {
     const r = await fetchJson(`https://catalog.roblox.com/v2/search/items/details?category=Models&keyword=${q}&limit=10&salesTypeFilter=1`);
     const list = extractList(r.body);
@@ -106,17 +124,32 @@ async function searchDecals(keyword) {
   const q = encodeURIComponent(keyword);
 
   try {
-    const r = await fetchJson(`https://apis.rotunnel.com/toolbox-service/v1/items/list?category=Decal&keyword=${q}&limit=10`);
+    const r = await fetchJson(`https://develop.rotunnel.com/v1/toolbox/items?category=FreeDecals&keyword=${q}&limit=10`);
     const list = extractList(r.body);
     if (r.status === 200 && list && list.length > 0) {
-      const ids = list.map(item => item.id || item.asset?.id).filter(Boolean);
+      const results = list.map(item => ({
+        id: item.assetId || item.id || item.asset?.id,
+        name: item.name || item.asset?.name || 'Unknown',
+        creatorName: item.creatorName || item.creator?.name || ''
+      })).filter(x => x.id);
+      if (results.length > 0) return { ok: true, results, source: 'rotunnel-develop-decals' };
+    }
+  } catch(e) {}
+
+  try {
+    const r = await fetchJson(`https://apis.rotunnel.com/toolbox-service/v1/marketplace/13?limit=20&keyword=${q}&includeOnlyVerifiedCreators=true`);
+    const list = extractList(r.body);
+    if (r.status === 200 && list && list.length > 0) {
+      const ids = list.map(item => item.id).filter(Boolean);
       const details = await getDetailsRotunnel(ids);
-      const results = ids.map(id => ({
-        id,
-        name: details[id]?.name || ('Decal ' + id),
-        creatorName: details[id]?.creatorName || ''
-      }));
-      if (results.length > 0) return { ok: true, results, source: 'rotunnel-decal' };
+      const results = ids
+        .filter(id => details[id] && details[id].typeId === 13)
+        .map(id => ({
+          id,
+          name: details[id].name,
+          creatorName: details[id].creatorName
+        }));
+      if (results.length > 0) return { ok: true, results, source: 'rotunnel-marketplace-filtered' };
     }
   } catch(e) {}
 
@@ -136,17 +169,32 @@ async function searchAudio(keyword) {
   const q = encodeURIComponent(keyword);
 
   try {
-    const r = await fetchJson(`https://apis.rotunnel.com/toolbox-service/v1/items/list?category=Audio&keyword=${q}&limit=10`);
+    const r = await fetchJson(`https://develop.rotunnel.com/v1/toolbox/items?category=FreeAudio&keyword=${q}&limit=10`);
     const list = extractList(r.body);
     if (r.status === 200 && list && list.length > 0) {
-      const ids = list.map(item => item.id || item.asset?.id).filter(Boolean);
+      const results = list.map(item => ({
+        id: item.assetId || item.id || item.asset?.id,
+        name: item.name || item.asset?.name || 'Unknown',
+        creatorName: item.creatorName || item.creator?.name || ''
+      })).filter(x => x.id);
+      if (results.length > 0) return { ok: true, results, source: 'rotunnel-develop-audio' };
+    }
+  } catch(e) {}
+
+  try {
+    const r = await fetchJson(`https://apis.rotunnel.com/toolbox-service/v1/marketplace/13?limit=20&keyword=${q}&includeOnlyVerifiedCreators=true`);
+    const list = extractList(r.body);
+    if (r.status === 200 && list && list.length > 0) {
+      const ids = list.map(item => item.id).filter(Boolean);
       const details = await getDetailsRotunnel(ids);
-      const results = ids.map(id => ({
-        id,
-        name: details[id]?.name || ('Audio ' + id),
-        creatorName: details[id]?.creatorName || ''
-      }));
-      if (results.length > 0) return { ok: true, results, source: 'rotunnel-audio' };
+      const results = ids
+        .filter(id => details[id] && details[id].typeId === 3)
+        .map(id => ({
+          id,
+          name: details[id].name,
+          creatorName: details[id].creatorName
+        }));
+      if (results.length > 0) return { ok: true, results, source: 'rotunnel-marketplace-filtered' };
     }
   } catch(e) {}
 
@@ -177,6 +225,12 @@ app.get('/debug3', async (req, res) => {
   const ids = (req.query.ids || '').split(',');
   const r = await fetchJson(`https://apis.rotunnel.com/toolbox-service/v1/items/details?assetIds=${ids.join(',')}`);
   res.json(r.body);
+});
+
+app.get('/debug4', async (req, res) => {
+  const q = encodeURIComponent(req.query.q || 'house');
+  const r = await fetchJson(`https://develop.rotunnel.com/v1/toolbox/items?category=FreeModels&keyword=${q}&limit=5`);
+  res.json({ status: r.status, body: r.body });
 });
 
 app.listen(PORT, () => console.log('Running on port', PORT));
