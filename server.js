@@ -35,45 +35,43 @@ function fetchJson(url) {
   });
 }
 
+function extractList(body) {
+  if (!body) return null;
+  if (Array.isArray(body.data)) return body.data;
+  if (Array.isArray(body.creatorStoreAssets)) return body.creatorStoreAssets;
+  return null;
+}
+
+function mapItem(item) {
+  const asset = item.asset || item;
+  const creator = item.creator || asset.creator || {};
+  return {
+    id: asset.id || item.id,
+    name: asset.name || item.name || 'Unknown',
+    creatorName: creator.name || item.creatorName || ''
+  };
+}
+
 async function searchModels(keyword) {
   const q = encodeURIComponent(keyword);
 
-  // Primary: RoTunnel proxy -> toolbox-service (real 3D models)
+  // Primary: RoTunnel -> Creator Store marketplace (real 3D models, category 13 = Community Creations)
   try {
-    const r = await fetchJson(`https://apis.rotunnel.com/toolbox-service/v1/items/list?category=Model&keyword=${q}&limit=10`);
-    if (r.status === 200 && r.body && r.body.data && r.body.data.length > 0) {
-      const results = r.body.data.map(item => ({
-        id: item.asset?.id || item.id,
-        name: item.asset?.name || item.name || 'Unknown',
-        creatorName: item.asset?.creator?.name || item.creatorName || ''
-      })).filter(r => r.id);
-      if (results.length > 0) return { ok: true, results, source: 'rotunnel' };
+    const r = await fetchJson(`https://apis.rotunnel.com/toolbox-service/v1/marketplace/13?limit=10&keyword=${q}&includeOnlyVerifiedCreators=true`);
+    const list = extractList(r.body);
+    if (r.status === 200 && list && list.length > 0) {
+      const results = list.map(mapItem).filter(x => x.id);
+      if (results.length > 0) return { ok: true, results, source: 'rotunnel-marketplace' };
     }
   } catch(e) {}
 
-  // Fallback 1: develop.roblox.com toolbox
-  try {
-    const r = await fetchJson(`https://develop.roblox.com/v1/toolbox/items?category=FreeModels&keyword=${q}&limit=10`);
-    if (r.status === 200 && r.body && r.body.data && r.body.data.length > 0) {
-      const results = r.body.data.map(item => ({
-        id: item.assetId || item.id,
-        name: item.name || 'Unknown',
-        creatorName: item.creatorName || ''
-      })).filter(r => r.id);
-      if (results.length > 0) return { ok: true, results, source: 'develop' };
-    }
-  } catch(e) {}
-
-  // Fallback 2: catalog v2 (avatar items, not ideal tapi ada nama)
+  // Fallback: catalog v2 search (avatar items, has names but not ideal)
   try {
     const r = await fetchJson(`https://catalog.roblox.com/v2/search/items/details?category=Models&keyword=${q}&limit=10&salesTypeFilter=1`);
-    if (r.status === 200 && r.body && r.body.data && r.body.data.length > 0) {
-      const results = r.body.data.map(item => ({
-        id: item.id,
-        name: item.name || 'Unknown',
-        creatorName: item.creatorName || ''
-      })).filter(r => r.id);
-      if (results.length > 0) return { ok: true, results, source: 'catalog' };
+    const list = extractList(r.body);
+    if (r.status === 200 && list && list.length > 0) {
+      const results = list.map(mapItem).filter(x => x.id);
+      if (results.length > 0) return { ok: true, results, source: 'catalog-fallback' };
     }
   } catch(e) {}
 
@@ -85,25 +83,19 @@ async function searchDecals(keyword) {
 
   try {
     const r = await fetchJson(`https://apis.rotunnel.com/toolbox-service/v1/items/list?category=Decal&keyword=${q}&limit=10`);
-    if (r.status === 200 && r.body && r.body.data && r.body.data.length > 0) {
-      const results = r.body.data.map(item => ({
-        id: item.asset?.id || item.id,
-        name: item.asset?.name || item.name || 'Unknown',
-        creatorName: item.asset?.creator?.name || ''
-      })).filter(r => r.id);
-      if (results.length > 0) return { ok: true, results, source: 'rotunnel' };
+    const list = extractList(r.body);
+    if (r.status === 200 && list && list.length > 0) {
+      const results = list.map(mapItem).filter(x => x.id);
+      if (results.length > 0) return { ok: true, results, source: 'rotunnel-decal' };
     }
   } catch(e) {}
 
   try {
-    const r = await fetchJson(`https://develop.roblox.com/v1/toolbox/items?category=FreeDecals&keyword=${q}&limit=10`);
-    if (r.status === 200 && r.body && r.body.data && r.body.data.length > 0) {
-      const results = r.body.data.map(item => ({
-        id: item.assetId || item.id,
-        name: item.name || 'Unknown',
-        creatorName: item.creatorName || ''
-      })).filter(r => r.id);
-      if (results.length > 0) return { ok: true, results, source: 'develop' };
+    const r = await fetchJson(`https://catalog.roblox.com/v2/search/items/details?category=Decals&keyword=${q}&limit=10&salesTypeFilter=1`);
+    const list = extractList(r.body);
+    if (r.status === 200 && list && list.length > 0) {
+      const results = list.map(mapItem).filter(x => x.id);
+      if (results.length > 0) return { ok: true, results, source: 'catalog-fallback' };
     }
   } catch(e) {}
 
@@ -115,25 +107,19 @@ async function searchAudio(keyword) {
 
   try {
     const r = await fetchJson(`https://apis.rotunnel.com/toolbox-service/v1/items/list?category=Audio&keyword=${q}&limit=10`);
-    if (r.status === 200 && r.body && r.body.data && r.body.data.length > 0) {
-      const results = r.body.data.map(item => ({
-        id: item.asset?.id || item.id,
-        name: item.asset?.name || item.name || 'Unknown',
-        creatorName: item.asset?.creator?.name || ''
-      })).filter(r => r.id);
-      if (results.length > 0) return { ok: true, results, source: 'rotunnel' };
+    const list = extractList(r.body);
+    if (r.status === 200 && list && list.length > 0) {
+      const results = list.map(mapItem).filter(x => x.id);
+      if (results.length > 0) return { ok: true, results, source: 'rotunnel-audio' };
     }
   } catch(e) {}
 
   try {
-    const r = await fetchJson(`https://develop.roblox.com/v1/toolbox/items?category=FreeAudio&keyword=${q}&limit=10`);
-    if (r.status === 200 && r.body && r.body.data && r.body.data.length > 0) {
-      const results = r.body.data.map(item => ({
-        id: item.assetId || item.id,
-        name: item.name || 'Unknown',
-        creatorName: item.creatorName || ''
-      })).filter(r => r.id);
-      if (results.length > 0) return { ok: true, results, source: 'develop' };
+    const r = await fetchJson(`https://catalog.roblox.com/v2/search/items/details?category=Audio&keyword=${q}&limit=10&salesTypeFilter=1`);
+    const list = extractList(r.body);
+    if (r.status === 200 && list && list.length > 0) {
+      const results = list.map(mapItem).filter(x => x.id);
+      if (results.length > 0) return { ok: true, results, source: 'catalog-fallback' };
     }
   } catch(e) {}
 
