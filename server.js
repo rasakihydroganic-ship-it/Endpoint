@@ -72,25 +72,33 @@ async function getDetailsRotunnel(ids) {
   }
 }
 
-async function searchModels(keyword) {
+async function searchByAssetType(keyword, assetTypeId) {
   const q = encodeURIComponent(keyword);
 
   try {
-    const r = await fetchJson(`https://apis.rotunnel.com/toolbox-service/v1/marketplace/13?limit=30&keyword=${q}&includeOnlyVerifiedCreators=true`);
+    const r = await fetchJson(`https://apis.rotunnel.com/toolbox-service/v1/marketplace/${assetTypeId}?limit=20&keyword=${q}&includeOnlyVerifiedCreators=true`);
     const list = extractList(r.body);
     if (r.status === 200 && list && list.length > 0) {
       const ids = list.map(item => item.id).filter(Boolean);
       const details = await getDetailsRotunnel(ids);
       const results = ids
-        .filter(id => details[id] && details[id].typeId === 10)
+        .filter(id => details[id] && details[id].typeId === assetTypeId)
         .map(id => ({
           id,
           name: details[id].name,
           creatorName: details[id].creatorName
         }));
-      if (results.length > 0) return { ok: true, results, source: 'rotunnel-marketplace-filtered' };
+      if (results.length > 0) return { ok: true, results, source: 'rotunnel-marketplace-' + assetTypeId };
     }
   } catch(e) {}
+  return null;
+}
+
+async function searchModels(keyword) {
+  const q = encodeURIComponent(keyword);
+
+  const r1 = await searchByAssetType(keyword, 10); // 10 = Model
+  if (r1) return r1;
 
   try {
     const r = await fetchJson(`https://catalog.roblox.com/v2/search/items/details?category=Models&keyword=${q}&limit=10&salesTypeFilter=1`);
@@ -107,22 +115,8 @@ async function searchModels(keyword) {
 async function searchDecals(keyword) {
   const q = encodeURIComponent(keyword);
 
-  try {
-    const r = await fetchJson(`https://apis.rotunnel.com/toolbox-service/v1/marketplace/13?limit=30&keyword=${q}&includeOnlyVerifiedCreators=true`);
-    const list = extractList(r.body);
-    if (r.status === 200 && list && list.length > 0) {
-      const ids = list.map(item => item.id).filter(Boolean);
-      const details = await getDetailsRotunnel(ids);
-      const results = ids
-        .filter(id => details[id] && details[id].typeId === 13)
-        .map(id => ({
-          id,
-          name: details[id].name,
-          creatorName: details[id].creatorName
-        }));
-      if (results.length > 0) return { ok: true, results, source: 'rotunnel-marketplace-filtered' };
-    }
-  } catch(e) {}
+  const r1 = await searchByAssetType(keyword, 13); // 13 = Decal
+  if (r1) return r1;
 
   try {
     const r = await fetchJson(`https://catalog.roblox.com/v2/search/items/details?category=Decals&keyword=${q}&limit=10&salesTypeFilter=1`);
@@ -139,22 +133,8 @@ async function searchDecals(keyword) {
 async function searchAudio(keyword) {
   const q = encodeURIComponent(keyword);
 
-  try {
-    const r = await fetchJson(`https://apis.rotunnel.com/toolbox-service/v1/marketplace/13?limit=30&keyword=${q}&includeOnlyVerifiedCreators=true`);
-    const list = extractList(r.body);
-    if (r.status === 200 && list && list.length > 0) {
-      const ids = list.map(item => item.id).filter(Boolean);
-      const details = await getDetailsRotunnel(ids);
-      const results = ids
-        .filter(id => details[id] && details[id].typeId === 3)
-        .map(id => ({
-          id,
-          name: details[id].name,
-          creatorName: details[id].creatorName
-        }));
-      if (results.length > 0) return { ok: true, results, source: 'rotunnel-marketplace-filtered' };
-    }
-  } catch(e) {}
+  const r1 = await searchByAssetType(keyword, 3); // 3 = Audio
+  if (r1) return r1;
 
   try {
     const r = await fetchJson(`https://catalog.roblox.com/v2/search/items/details?category=Audio&keyword=${q}&limit=10&salesTypeFilter=1`);
@@ -173,21 +153,10 @@ app.get('/search/decals', async (req, res) => res.json(await searchDecals(req.qu
 app.get('/search/audio', async (req, res) => res.json(await searchAudio(req.query.q || '')));
 app.get('/ping', (req, res) => res.json({ ok: true }));
 
-app.get('/debug2', async (req, res) => {
-  const q = encodeURIComponent(req.query.q || 'house');
-  const r = await fetchJson(`https://apis.rotunnel.com/toolbox-service/v1/marketplace/13?limit=3&keyword=${q}&includeOnlyVerifiedCreators=true`);
-  res.json(r.body);
-});
-
-app.get('/debug3', async (req, res) => {
-  const ids = (req.query.ids || '').split(',');
-  const r = await fetchJson(`https://apis.rotunnel.com/toolbox-service/v1/items/details?assetIds=${ids.join(',')}`);
-  res.json(r.body);
-});
-
 app.get('/debug5', async (req, res) => {
   const q = encodeURIComponent(req.query.q || 'house');
-  const r = await fetchJson(`https://apis.rotunnel.com/toolbox-service/v1/marketplace/13?limit=20&keyword=${q}&includeOnlyVerifiedCreators=true`);
+  const type = req.query.type || '10';
+  const r = await fetchJson(`https://apis.rotunnel.com/toolbox-service/v1/marketplace/${type}?limit=20&keyword=${q}&includeOnlyVerifiedCreators=true`);
   const list = extractList(r.body);
   if (!list) return res.json({ error: 'no list', raw: r.body });
   const ids = list.map(item => item.id).filter(Boolean);
