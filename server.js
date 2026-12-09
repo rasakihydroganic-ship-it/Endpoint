@@ -52,6 +52,26 @@ function mapItem(item) {
   };
 }
 
+async function getDetailsRotunnel(ids) {
+  const idStr = ids.join(',');
+  try {
+    const r = await fetchJson(`https://apis.rotunnel.com/toolbox-service/v1/items/details?assetIds=${idStr}`);
+    const map = {};
+    const list = extractList(r.body);
+    if (list) {
+      list.forEach(d => {
+        const asset = d.asset || d;
+        const creator = d.creator || asset.creator || {};
+        const id = asset.id || d.id;
+        if (id) map[id] = { name: asset.name || d.name || 'Unknown', creatorName: creator.name || '' };
+      });
+    }
+    return map;
+  } catch(e) {
+    return {};
+  }
+}
+
 async function searchModels(keyword) {
   const q = encodeURIComponent(keyword);
 
@@ -59,7 +79,13 @@ async function searchModels(keyword) {
     const r = await fetchJson(`https://apis.rotunnel.com/toolbox-service/v1/marketplace/13?limit=10&keyword=${q}&includeOnlyVerifiedCreators=true`);
     const list = extractList(r.body);
     if (r.status === 200 && list && list.length > 0) {
-      const results = list.map(mapItem).filter(x => x.id);
+      const ids = list.map(item => item.id).filter(Boolean);
+      const details = await getDetailsRotunnel(ids);
+      const results = ids.map(id => ({
+        id,
+        name: details[id]?.name || ('Asset ' + id),
+        creatorName: details[id]?.creatorName || ''
+      }));
       if (results.length > 0) return { ok: true, results, source: 'rotunnel-marketplace' };
     }
   } catch(e) {}
@@ -83,7 +109,13 @@ async function searchDecals(keyword) {
     const r = await fetchJson(`https://apis.rotunnel.com/toolbox-service/v1/items/list?category=Decal&keyword=${q}&limit=10`);
     const list = extractList(r.body);
     if (r.status === 200 && list && list.length > 0) {
-      const results = list.map(mapItem).filter(x => x.id);
+      const ids = list.map(item => item.id || item.asset?.id).filter(Boolean);
+      const details = await getDetailsRotunnel(ids);
+      const results = ids.map(id => ({
+        id,
+        name: details[id]?.name || ('Decal ' + id),
+        creatorName: details[id]?.creatorName || ''
+      }));
       if (results.length > 0) return { ok: true, results, source: 'rotunnel-decal' };
     }
   } catch(e) {}
@@ -107,7 +139,13 @@ async function searchAudio(keyword) {
     const r = await fetchJson(`https://apis.rotunnel.com/toolbox-service/v1/items/list?category=Audio&keyword=${q}&limit=10`);
     const list = extractList(r.body);
     if (r.status === 200 && list && list.length > 0) {
-      const results = list.map(mapItem).filter(x => x.id);
+      const ids = list.map(item => item.id || item.asset?.id).filter(Boolean);
+      const details = await getDetailsRotunnel(ids);
+      const results = ids.map(id => ({
+        id,
+        name: details[id]?.name || ('Audio ' + id),
+        creatorName: details[id]?.creatorName || ''
+      }));
       if (results.length > 0) return { ok: true, results, source: 'rotunnel-audio' };
     }
   } catch(e) {}
@@ -132,6 +170,12 @@ app.get('/ping', (req, res) => res.json({ ok: true }));
 app.get('/debug2', async (req, res) => {
   const q = encodeURIComponent(req.query.q || 'house');
   const r = await fetchJson(`https://apis.rotunnel.com/toolbox-service/v1/marketplace/13?limit=3&keyword=${q}&includeOnlyVerifiedCreators=true`);
+  res.json(r.body);
+});
+
+app.get('/debug3', async (req, res) => {
+  const ids = (req.query.ids || '').split(',');
+  const r = await fetchJson(`https://apis.rotunnel.com/toolbox-service/v1/items/details?assetIds=${ids.join(',')}`);
   res.json(r.body);
 });
 
