@@ -55,7 +55,6 @@ function mapItem(item) {
 async function searchModels(keyword) {
   const q = encodeURIComponent(keyword);
 
-  // Primary: RoTunnel -> Creator Store marketplace (real 3D models, category 13 = Community Creations)
   try {
     const r = await fetchJson(`https://apis.rotunnel.com/toolbox-service/v1/marketplace/13?limit=10&keyword=${q}&includeOnlyVerifiedCreators=true`);
     const list = extractList(r.body);
@@ -65,7 +64,6 @@ async function searchModels(keyword) {
     }
   } catch(e) {}
 
-  // Fallback: catalog v2 search (avatar items, has names but not ideal)
   try {
     const r = await fetchJson(`https://catalog.roblox.com/v2/search/items/details?category=Models&keyword=${q}&limit=10&salesTypeFilter=1`);
     const list = extractList(r.body);
@@ -130,5 +128,11 @@ app.get('/search/models', async (req, res) => res.json(await searchModels(req.qu
 app.get('/search/decals', async (req, res) => res.json(await searchDecals(req.query.q || '')));
 app.get('/search/audio', async (req, res) => res.json(await searchAudio(req.query.q || '')));
 app.get('/ping', (req, res) => res.json({ ok: true }));
+
+app.get('/debug2', async (req, res) => {
+  const q = encodeURIComponent(req.query.q || 'house');
+  const r = await fetchJson(`https://apis.rotunnel.com/toolbox-service/v1/marketplace/13?limit=3&keyword=${q}&includeOnlyVerifiedCreators=true`);
+  res.json(r.body);
+});
 
 app.listen(PORT, () => console.log('Running on port', PORT));
